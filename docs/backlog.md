@@ -4,7 +4,7 @@ Historias de usuario del MVP, derivadas de los requerimientos RF1 a RF5 de `docs
 Solo hay dos roles: **cooperativa** y **comprador**. Los estados del pedido son los tres del brief:
 `recibido → preparado → entregado`.
 
-Las tareas técnicas (persistencia, CI, auth base, docs) están en `docs/plan.md` como T1 a T7.
+Las tareas técnicas (persistencia, CI, auth base, docs) están en `docs/plan.md` como issues #8 a #14.
 Las estimaciones son S / M / L y los sprints son los dos definidos en el plan.
 
 ---
