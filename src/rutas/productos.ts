@@ -2,11 +2,10 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import {
   borrarProducto,
   crearProducto,
-  type DatosCrearProducto,
   existeCooperativa,
   productosDeCooperativa,
 } from '../datos/productos.js';
-import { soloAdmin } from '../middlewares/soloAdmin.js';
+import { requiereRol } from '../middlewares/autenticacion.js';
 
 export const rutasProductos = Router();
 
@@ -42,8 +41,14 @@ function numeroPositivoDeTexto(valor: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+interface CuerpoProductoValido {
+  nombre: string;
+  precio: number;
+  stock: number;
+}
+
 type ResultadoValidacionProducto =
-  | { valido: true; datos: DatosCrearProducto }
+  | { valido: true; datos: CuerpoProductoValido }
   | { valido: false; error: string };
 
 function validarCuerpoCrearProducto(cuerpo: unknown): ResultadoValidacionProducto {
@@ -52,14 +57,6 @@ function validarCuerpoCrearProducto(cuerpo: unknown): ResultadoValidacionProduct
   }
 
   const datos = cuerpo as Record<string, unknown>;
-
-  if (
-    typeof datos.cooperativaId !== 'number' ||
-    !Number.isInteger(datos.cooperativaId) ||
-    datos.cooperativaId <= 0
-  ) {
-    return { valido: false, error: 'cooperativaId inválido' };
-  }
 
   if (typeof datos.nombre !== 'string' || datos.nombre.trim().length === 0) {
     return { valido: false, error: 'nombre inválido' };
@@ -80,7 +77,6 @@ function validarCuerpoCrearProducto(cuerpo: unknown): ResultadoValidacionProduct
   return {
     valido: true,
     datos: {
-      cooperativaId: datos.cooperativaId,
       nombre: datos.nombre.trim(),
       precio: datos.precio,
       stock,
@@ -124,41 +120,56 @@ rutasProductos.get(
   }),
 );
 
-// POST /productos: alta de un producto nuevo (solo administración)
+// POST /productos: alta de un producto nuevo para la cooperativa autenticada
 rutasProductos.post(
   '/productos',
-  soloAdmin,
+  requiereRol('cooperativa'),
   envolverAsync(async (req, res) => {
+    const cooperativaAutenticadaId = req.sesion?.cooperativaId ?? null;
+    if (cooperativaAutenticadaId === null) {
+      res.status(401).json({ error: 'Autenticación requerida' });
+      return;
+    }
+
     const validacion = validarCuerpoCrearProducto(req.body);
     if (!validacion.valido) {
       res.status(400).json({ error: validacion.error });
       return;
     }
 
-    if (!existeCooperativa(validacion.datos.cooperativaId)) {
-      res.status(404).json({ error: 'Cooperativa no encontrada' });
-      return;
-    }
-
-    const nuevo = await crearProducto(validacion.datos);
+    // cooperativaId siempre proviene de la sesión autenticada, ignorando req.body.cooperativaId.
+    const nuevo = await crearProducto({
+      cooperativaId: cooperativaAutenticadaId,
+      nombre: validacion.datos.nombre,
+      precio: validacion.datos.precio,
+      stock: validacion.datos.stock,
+    });
     res.status(201).json(nuevo);
   }),
 );
 
-// DELETE /productos/:id (solo administración)
+// DELETE /productos/:id: borra solo si pertenece a la cooperativa autenticada
 rutasProductos.delete(
   '/productos/:id',
-  soloAdmin,
+  requiereRol('cooperativa'),
   envolverAsync(async (req, res) => {
+    const cooperativaAutenticadaId = req.sesion?.cooperativaId ?? null;
+    if (cooperativaAutenticadaId === null) {
+      res.status(401).json({ error: 'Autenticación requerida' });
+      return;
+    }
+
     const id = enteroPositivoDeTexto(req.params.id);
     if (id === null) {
       res.status(400).json({ error: 'id inválido' });
       return;
     }
-    if (!(await borrarProducto(id))) {
+
+    if (!(await borrarProducto(id, cooperativaAutenticadaId))) {
       res.status(404).json({ error: 'Producto no encontrado' });
       return;
     }
+
     res.status(204).end();
   }),
 );

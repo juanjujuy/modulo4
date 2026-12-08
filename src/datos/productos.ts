@@ -103,14 +103,23 @@ export async function crearProducto(datos: DatosCrearProducto): Promise<Producto
   });
 }
 
-export async function borrarProducto(id: number): Promise<boolean> {
+export async function borrarProducto(id: number, cooperativaId: number): Promise<boolean> {
   return almacenProductos.actualizar((productos) => {
+    const existePropio = productos.some(
+      (p) => p.id === id && p.cooperativaId === cooperativaId,
+    );
+    if (!existePropio) {
+      return {
+        siguiente: productos,
+        resultado: false,
+        persistir: false,
+      };
+    }
     const restantes = productos.filter((p) => p.id !== id);
-    const borrado = restantes.length < productos.length;
     return {
       siguiente: restantes,
-      resultado: borrado,
-      persistir: borrado,
+      resultado: true,
+      persistir: true,
     };
   });
 }

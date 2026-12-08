@@ -12,11 +12,15 @@ import {
   TAMANO_PAGINA,
 } from '../src/datos/productos.js';
 
-const TOKEN_PRUEBA = 'token-de-prueba';
+function encabezadosCooperativa(cooperativaId: number): Record<string, string> {
+  return {
+    'x-usuario-rol': 'cooperativa',
+    'x-cooperativa-id': String(cooperativaId),
+  };
+}
 
 beforeEach(() => {
   reiniciarDatos();
-  process.env.TOKEN_ADMIN = TOKEN_PRUEBA;
 });
 
 describe('GET /productos', () => {
@@ -104,30 +108,47 @@ describe('filtro por precio', () => {
 });
 
 describe('POST /productos', () => {
-  it('sin token: 401 y no crea el producto', async () => {
+  it('sin sesión: 401 y no crea el producto', async () => {
     const res = await request(app)
       .post('/productos')
-      .send({ cooperativaId: 2, nombre: 'Dulce de cayote', precio: 6000, stock: 10 });
+      .send({ nombre: 'Dulce de cayote', precio: 6000, stock: 10 });
     expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'Autenticación requerida' });
 
     const lista = await request(app).get('/productos?coop=2');
     expect(lista.body).toHaveLength(1);
   });
 
-  it('sin TOKEN_ADMIN configurado: 401 (fail-closed)', async () => {
-    delete process.env.TOKEN_ADMIN;
+  it('con rol comprador: 403 incluso sin x-cooperativa-id', async () => {
     const res = await request(app)
       .post('/productos')
-      .set('x-token-admin', TOKEN_PRUEBA)
-      .send({ cooperativaId: 2, nombre: 'Dulce de cayote', precio: 6000 });
-    expect(res.status).toBe(401);
+      .set('x-usuario-rol', 'comprador')
+      .send({ nombre: 'Dulce de cayote', precio: 6000, stock: 10 });
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'Permisos insuficientes para este recurso' });
   });
 
-  it('con token: crea un producto con stock especificado o 0 por defecto', async () => {
+  it('con rol cooperativa y x-cooperativa-id faltante, inválido o inexistente: 401', async () => {
+    const casosInvalidos = [undefined, '', '0', '-1', 'abc', '1.5', '99'];
+    for (const coopHeader of casosInvalidos) {
+      const peticion = request(app)
+        .post('/productos')
+        .set('x-usuario-rol', 'cooperativa');
+      if (coopHeader !== undefined) {
+        peticion.set('x-cooperativa-id', coopHeader);
+      }
+      const res = await peticion.send({ nombre: 'Dulce de cayote', precio: 6000, stock: 10 });
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: 'Autenticación requerida' });
+    }
+  });
+
+  it('con sesión de cooperativa: crea producto asignando cooperativaId desde la sesión e ignorando req.body.cooperativaId', async () => {
     const res = await request(app)
       .post('/productos')
-      .set('x-token-admin', TOKEN_PRUEBA)
-      .send({ cooperativaId: 2, nombre: 'Dulce de cayote', precio: 6000, stock: 14 });
+      .set(encabezadosCooperativa(2))
+      .send({ cooperativaId: 1, nombre: 'Dulce de cayote', precio: 6000, stock: 14 });
 
     expect(res.status).toBe(201);
     expect(res.body).toEqual({
@@ -140,49 +161,42 @@ describe('POST /productos', () => {
 
     const sinStock = await request(app)
       .post('/productos')
-      .set('x-token-admin', TOKEN_PRUEBA)
-      .send({ cooperativaId: 2, nombre: 'Miel de caña', precio: 7500 });
+      .set(encabezadosCooperativa(2))
+      .send({ nombre: 'Miel de caña', precio: 7500 });
 
     expect(sinStock.status).toBe(201);
+    expect((sinStock.body as Producto).cooperativaId).toBe(2);
     expect((sinStock.body as Producto).stock).toBe(0);
   });
 
   it('valida datos de entrada y devuelve 400 ante campos inválidos', async () => {
     const payloadsInvalidos = [
-      { cooperativaId: 0, nombre: 'A', precio: 1000, stock: 1 },
-      { cooperativaId: 2, nombre: '   ', precio: 1000, stock: 1 },
-      { cooperativaId: 2, nombre: 'A', precio: -50, stock: 1 },
-      { cooperativaId: 2, nombre: 'A', precio: 1000, stock: -1 },
-      { cooperativaId: 2, nombre: 'A', precio: 1000, stock: 1.5 },
+      { nombre: '   ', precio: 1000, stock: 1 },
+      { nombre: 'A', precio: -50, stock: 1 },
+      { nombre: 'A', precio: 0, stock: 1 },
+      { nombre: 'A', precio: 1000, stock: -1 },
+      { nombre: 'A', precio: 1000, stock: 1.5 },
     ];
 
     for (const payload of payloadsInvalidos) {
       const res = await request(app)
         .post('/productos')
-        .set('x-token-admin', TOKEN_PRUEBA)
+        .set(encabezadosCooperativa(2))
         .send(payload);
       expect(res.status).toBe(400);
     }
   });
 
-  it('cooperativa inexistente: 404', async () => {
-    const res = await request(app)
-      .post('/productos')
-      .set('x-token-admin', TOKEN_PRUEBA)
-      .send({ cooperativaId: 99, nombre: 'Tejido', precio: 12000, stock: 3 });
-    expect(res.status).toBe(404);
-  });
-
   it('no genera colisión de IDs al crear tras borrar un producto', async () => {
     const borrado = await request(app)
       .delete('/productos/1')
-      .set('x-token-admin', TOKEN_PRUEBA);
+      .set(encabezadosCooperativa(1));
     expect(borrado.status).toBe(204);
 
     const creado = await request(app)
       .post('/productos')
-      .set('x-token-admin', TOKEN_PRUEBA)
-      .send({ cooperativaId: 3, nombre: 'Charango artesanal', precio: 85000, stock: 2 });
+      .set(encabezadosCooperativa(3))
+      .send({ nombre: 'Charango artesanal', precio: 85000, stock: 2 });
 
     expect(creado.status).toBe(201);
     expect((creado.body as Producto).id).toBe(6);
@@ -195,31 +209,57 @@ describe('POST /productos', () => {
 });
 
 describe('DELETE /productos/:id', () => {
-  it('sin token: 401 y no borra', async () => {
+  it('sin sesión: 401 y no borra', async () => {
     const res = await request(app).delete('/productos/1');
     expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'Autenticación requerida' });
     const lista = await request(app).get('/productos?coop=1');
     expect(lista.body).toHaveLength(2);
+  });
+
+  it('con rol comprador: 403 y no borra', async () => {
+    const res = await request(app)
+      .delete('/productos/1')
+      .set('x-usuario-rol', 'comprador');
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'Permisos insuficientes para este recurso' });
+    const lista = await request(app).get('/productos?coop=1');
+    expect(lista.body).toHaveLength(2);
+  });
+
+  it('aislamiento por cooperativa: cooperativa 2 recibe 404 al intentar borrar producto de cooperativa 1 y el producto sigue intacto', async () => {
+    const res = await request(app)
+      .delete('/productos/1')
+      .set(encabezadosCooperativa(2));
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Producto no encontrado' });
+
+    const listaCoop1 = await request(app).get('/productos?coop=1');
+    const productosCoop1 = listaCoop1.body as Producto[];
+    expect(productosCoop1).toHaveLength(2);
+    expect(productosCoop1.some((p) => p.id === 1 && p.nombre === 'Poncho de llama')).toBe(true);
   });
 
   it('id inválido: 400', async () => {
     const res = await request(app)
       .delete('/productos/abc')
-      .set('x-token-admin', TOKEN_PRUEBA);
+      .set(encabezadosCooperativa(1));
     expect(res.status).toBe(400);
   });
 
   it('producto inexistente: 404', async () => {
     const res = await request(app)
       .delete('/productos/999')
-      .set('x-token-admin', TOKEN_PRUEBA);
+      .set(encabezadosCooperativa(1));
     expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Producto no encontrado' });
   });
 
-  it('con token: 204 y el producto ya no está', async () => {
+  it('con sesión de la cooperativa dueña: 204 y el producto ya no está', async () => {
     const res = await request(app)
       .delete('/productos/1')
-      .set('x-token-admin', TOKEN_PRUEBA);
+      .set(encabezadosCooperativa(1));
     expect(res.status).toBe(204);
     const lista = await request(app).get('/productos?coop=1');
     expect(lista.body).toHaveLength(1);
@@ -230,7 +270,7 @@ describe('manejo global de errores HTTP', () => {
   it('responde 400 JSON inválido ante body malformado', async () => {
     const res = await request(app)
       .post('/productos')
-      .set('x-token-admin', TOKEN_PRUEBA)
+      .set(encabezadosCooperativa(1))
       .set('Content-Type', 'application/json')
       .send('{ "nombre": "incompleto"');
 
