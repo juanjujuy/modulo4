@@ -1,10 +1,11 @@
 import type { NextFunction, Request, Response } from 'express';
 
 // Las rutas que modifican datos exigen el token de administración (variable de entorno TOKEN_ADMIN).
-// Si no hay TOKEN_ADMIN configurado (por ejemplo, en local), se deja pasar para poder probar.
+// Si TOKEN_ADMIN no está configurado o no coincide, se rechaza con 401 (fail-closed).
 export function soloAdmin(req: Request, res: Response, next: NextFunction): void {
-  const token = req.header('x-token-admin');
-  if (process.env.TOKEN_ADMIN && token !== process.env.TOKEN_ADMIN) {
+  const tokenEsperado = process.env.TOKEN_ADMIN;
+  const tokenRecibido = req.header('x-token-admin');
+  if (!tokenEsperado || tokenRecibido !== tokenEsperado) {
     res.status(401).json({ error: 'No autorizado' });
     return;
   }
