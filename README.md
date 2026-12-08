@@ -20,6 +20,35 @@ npm run check       # lint y tests
 npm run audit       # revisa vulnerabilidades de dependencias
 ```
 
+## Frontend (`web/`)
+
+Interfaz en React + TypeScript + Redux Toolkit (Vite). Tiene su propio `package.json`.
+
+Levantar API y frontend (dos terminales):
+
+```bash
+# Terminal 1 · API en http://localhost:3000
+npm install
+npm run dev
+
+# Terminal 2 · frontend en http://localhost:5173
+cd web
+npm install
+npm run dev
+```
+
+Si la API corre en otra URL, copiá `web/.env.example` a `web/.env` y ajustá `VITE_API_URL`.
+
+Dentro de `web/`: `npm run lint`, `npm test` y `npm run build`.
+
+Usuarios de prueba (clave `feria2026`): `coop1@feriaandina.ar` y `coop2@feriaandina.ar`
+(cooperativas) y `comprador@feriaandina.ar` (comprador).
+
+| Rol | Pantallas |
+|---|---|
+| Cooperativa | Mis productos (alta, edición, baja y stock), Pedidos (recibido → preparado → entregado), Ventas (por producto y por mes) |
+| Comprador | Catálogo de una cooperativa y armado del pedido |
+
 La regla mayorista de la demo está en `src/descuentos.ts` y su límite está
 protegido por `tests/descuentos.test.ts`.
 
