@@ -203,3 +203,216 @@ describe('POST /pedidos', () => {
     expect(pedidosDespues).toHaveLength(pedidosAntes.length);
   });
 });
+
+function encabezadosCooperativa(cooperativaId: number): Record<string, string> {
+  return {
+    'x-usuario-rol': 'cooperativa',
+    'x-cooperativa-id': String(cooperativaId),
+  };
+}
+
+describe('GET /pedidos', () => {
+  it('devuelve los pedidos de la cooperativa autenticada ordenados por creadoEn descendente y aislados', async () => {
+    const resCoop1 = await request(app)
+      .get('/pedidos')
+      .set(encabezadosCooperativa(1));
+
+    expect(resCoop1.status).toBe(200);
+    const pedidosCoop1 = resCoop1.body as Pedido[];
+    expect(pedidosCoop1.map((p) => p.id)).toEqual([3, 2, 1]);
+    expect(pedidosCoop1.every((p) => p.cooperativaId === 1)).toBe(true);
+
+    const resCoop2 = await request(app)
+      .get('/pedidos')
+      .set(encabezadosCooperativa(2));
+    expect(resCoop2.status).toBe(200);
+    expect(resCoop2.body).toEqual([]);
+
+    // Crear un pedido para cooperativa 2 y verificar aislamiento en ambas direcciones.
+    const nuevoCoop2 = await request(app)
+      .post('/pedidos')
+      .set('x-usuario-rol', 'comprador')
+      .send({ cooperativaId: 2, items: [{ productoId: 3, cantidad: 2 }] });
+    expect(nuevoCoop2.status).toBe(201);
+
+    const resCoop2Actualizado = await request(app)
+      .get('/pedidos')
+      .set(encabezadosCooperativa(2));
+    expect((resCoop2Actualizado.body as Pedido[]).map((p) => p.id)).toEqual([4]);
+
+    const resCoop1SigueIgual = await request(app)
+      .get('/pedidos')
+      .set(encabezadosCooperativa(1));
+    expect((resCoop1SigueIgual.body as Pedido[]).map((p) => p.id)).toEqual([3, 2, 1]);
+  });
+
+  it('filtra por query ?estado=', async () => {
+    const recibidos = await request(app)
+      .get('/pedidos?estado=recibido')
+      .set(encabezadosCooperativa(1));
+    expect(recibidos.status).toBe(200);
+    expect((recibidos.body as Pedido[]).map((p) => p.id)).toEqual([3]);
+
+    const preparados = await request(app)
+      .get('/pedidos?estado=preparado')
+      .set(encabezadosCooperativa(1));
+    expect(preparados.status).toBe(200);
+    expect((preparados.body as Pedido[]).map((p) => p.id)).toEqual([2]);
+
+    const entregados = await request(app)
+      .get('/pedidos?estado=entregado')
+      .set(encabezadosCooperativa(1));
+    expect(entregados.status).toBe(200);
+    expect((entregados.body as Pedido[]).map((p) => p.id)).toEqual([1]);
+  });
+
+  it('devuelve 400 ante estado inválido o repetido', async () => {
+    const casosInvalidos = [
+      '/pedidos?estado=cancelado',
+      '/pedidos?estado=',
+      '/pedidos?estado=recibido&estado=preparado',
+    ];
+
+    for (const url of casosInvalidos) {
+      const res = await request(app).get(url).set(encabezadosCooperativa(1));
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'Estado de pedido inválido' });
+    }
+  });
+
+  it('devuelve 401 sin sesión y 403 con rol comprador', async () => {
+    const sinSesion = await request(app).get('/pedidos');
+    expect(sinSesion.status).toBe(401);
+    expect(sinSesion.body).toEqual({ error: 'Autenticación requerida' });
+
+    const comprador = await request(app)
+      .get('/pedidos')
+      .set('x-usuario-rol', 'comprador');
+    expect(comprador.status).toBe(403);
+    expect(comprador.body).toEqual({ error: 'Permisos insuficientes para este recurso' });
+  });
+});
+
+describe('PATCH /pedidos/:id/estado', () => {
+  it('permite transiciones válidas recibido -> preparado -> entregado y actualiza actualizadoEn', async () => {
+    const antes = ((await request(app).get('/pedidos').set(encabezadosCooperativa(1))).body as Pedido[])
+      .find((p) => p.id === 3);
+    expect(antes?.estado).toBe('recibido');
+
+    const aPreparado = await request(app)
+      .patch('/pedidos/3/estado')
+      .set(encabezadosCooperativa(1))
+      .send({ estado: 'preparado' });
+
+    expect(aPreparado.status).toBe(200);
+    const pedidoPreparado = aPreparado.body as Pedido;
+    expect(pedidoPreparado.estado).toBe('preparado');
+    expect(Date.parse(pedidoPreparado.actualizadoEn)).toBeGreaterThan(
+      Date.parse(antes?.actualizadoEn ?? ''),
+    );
+
+    const aEntregado = await request(app)
+      .patch('/pedidos/3/estado')
+      .set(encabezadosCooperativa(1))
+      .send({ estado: 'entregado' });
+
+    expect(aEntregado.status).toBe(200);
+    const pedidoEntregado = aEntregado.body as Pedido;
+    expect(pedidoEntregado.estado).toBe('entregado');
+
+    const entregados = await request(app)
+      .get('/pedidos?estado=entregado')
+      .set(encabezadosCooperativa(1));
+    expect((entregados.body as Pedido[]).map((p) => p.id)).toEqual([3, 1]);
+  });
+
+  it('rechaza con 409 saltos, retrocesos e intentos sobre pedidos ya entregados sin modificarlos', async () => {
+    // Salto: recibido (id 3) -> entregado
+    const salto = await request(app)
+      .patch('/pedidos/3/estado')
+      .set(encabezadosCooperativa(1))
+      .send({ estado: 'entregado' });
+    expect(salto.status).toBe(409);
+    expect(salto.body).toEqual({ error: 'Transición de estado no permitida' });
+
+    // Retroceso: preparado (id 2) -> recibido
+    const retroceso = await request(app)
+      .patch('/pedidos/2/estado')
+      .set(encabezadosCooperativa(1))
+      .send({ estado: 'recibido' });
+    expect(retroceso.status).toBe(409);
+    expect(retroceso.body).toEqual({ error: 'Transición de estado no permitida' });
+
+    // Reintentos sobre pedido ya entregado (id 1)
+    for (const estado of ['recibido', 'preparado', 'entregado']) {
+      const res = await request(app)
+        .patch('/pedidos/1/estado')
+        .set(encabezadosCooperativa(1))
+        .send({ estado });
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: 'Transición de estado no permitida' });
+    }
+
+    // Verificar que ningún pedido cambió de estado.
+    const lista = (await request(app).get('/pedidos').set(encabezadosCooperativa(1))).body as Pedido[];
+    expect(lista.find((p) => p.id === 3)?.estado).toBe('recibido');
+    expect(lista.find((p) => p.id === 2)?.estado).toBe('preparado');
+    expect(lista.find((p) => p.id === 1)?.estado).toBe('entregado');
+  });
+
+  it('devuelve 400 ante id o estado inválido', async () => {
+    const idInvalido = await request(app)
+      .patch('/pedidos/abc/estado')
+      .set(encabezadosCooperativa(1))
+      .send({ estado: 'preparado' });
+    expect(idInvalido.status).toBe(400);
+
+    const idCero = await request(app)
+      .patch('/pedidos/0/estado')
+      .set(encabezadosCooperativa(1))
+      .send({ estado: 'preparado' });
+    expect(idCero.status).toBe(400);
+
+    for (const payload of [{}, { estado: '' }, { estado: 'cancelado' }, { estado: 123 }]) {
+      const res = await request(app)
+        .patch('/pedidos/3/estado')
+        .set(encabezadosCooperativa(1))
+        .send(payload);
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'Estado de pedido inválido' });
+    }
+  });
+
+  it('devuelve 401 sin sesión y 403 con rol comprador', async () => {
+    const sinSesion = await request(app)
+      .patch('/pedidos/3/estado')
+      .send({ estado: 'preparado' });
+    expect(sinSesion.status).toBe(401);
+
+    const comprador = await request(app)
+      .patch('/pedidos/3/estado')
+      .set('x-usuario-rol', 'comprador')
+      .send({ estado: 'preparado' });
+    expect(comprador.status).toBe(403);
+  });
+
+  it('aislamiento por cooperativa: devuelve 404 cuando cooperativa 2 intenta modificar un pedido de cooperativa 1', async () => {
+    const cruzado = await request(app)
+      .patch('/pedidos/3/estado')
+      .set(encabezadosCooperativa(2))
+      .send({ estado: 'preparado' });
+    expect(cruzado.status).toBe(404);
+    expect(cruzado.body).toEqual({ error: 'Pedido no encontrado' });
+
+    const inexistente = await request(app)
+      .patch('/pedidos/999/estado')
+      .set(encabezadosCooperativa(1))
+      .send({ estado: 'preparado' });
+    expect(inexistente.status).toBe(404);
+    expect(inexistente.body).toEqual({ error: 'Pedido no encontrado' });
+
+    // El pedido 3 de cooperativa 1 permanece sin cambios.
+    const listaCoop1 = (await request(app).get('/pedidos').set(encabezadosCooperativa(1))).body as Pedido[];
+    expect(listaCoop1.find((p) => p.id === 3)?.estado).toBe('recibido');
+  });
+});

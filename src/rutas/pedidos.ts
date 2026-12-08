@@ -1,5 +1,11 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { crearPedido } from '../datos/pedidos.js';
+import {
+  cambiarEstadoPedido,
+  crearPedido,
+  esEstadoPedido,
+  type EstadoPedido,
+  pedidosDeCooperativa,
+} from '../datos/pedidos.js';
 import { existeCooperativa, type ItemSolicitudStock } from '../datos/productos.js';
 import { requiereRol } from '../middlewares/autenticacion.js';
 
@@ -11,6 +17,18 @@ function envolverAsync(manejador: ManejadorAsync) {
   return (req: Request, res: Response, next: NextFunction): void => {
     void manejador(req, res, next).catch(next);
   };
+}
+
+function enteroPositivoDeTexto(valor: unknown): number | null {
+  if (typeof valor !== 'string') {
+    return null;
+  }
+  const texto = valor.trim();
+  if (texto === '') {
+    return null;
+  }
+  const n = Number(texto);
+  return Number.isInteger(n) && n > 0 ? n : null;
 }
 
 interface CuerpoCrearPedidoValido {
@@ -87,6 +105,39 @@ function validarCuerpoCrearPedido(cuerpo: unknown): ResultadoValidacionPedido {
   };
 }
 
+function extraerEstadoDeCuerpo(cuerpo: unknown): EstadoPedido | null {
+  if (typeof cuerpo !== 'object' || cuerpo === null || Array.isArray(cuerpo)) {
+    return null;
+  }
+  const datos = cuerpo as Record<string, unknown>;
+  return esEstadoPedido(datos.estado) ? datos.estado : null;
+}
+
+// GET /pedidos?estado=recibido: lista los pedidos de la cooperativa autenticada ordenados por creadoEn desc
+rutasPedidos.get(
+  '/pedidos',
+  requiereRol('cooperativa'),
+  envolverAsync(async (req, res) => {
+    const cooperativaAutenticadaId = req.sesion?.cooperativaId ?? null;
+    if (cooperativaAutenticadaId === null) {
+      res.status(401).json({ error: 'Autenticación requerida' });
+      return;
+    }
+
+    let estadoFiltro: EstadoPedido | undefined;
+    if (req.query.estado !== undefined) {
+      if (typeof req.query.estado !== 'string' || !esEstadoPedido(req.query.estado)) {
+        res.status(400).json({ error: 'Estado de pedido inválido' });
+        return;
+      }
+      estadoFiltro = req.query.estado;
+    }
+
+    const pedidos = await pedidosDeCooperativa(cooperativaAutenticadaId, estadoFiltro);
+    res.status(200).json(pedidos);
+  }),
+);
+
 // POST /pedidos: crea un pedido con validación y descuento atómico de stock (solo comprador)
 rutasPedidos.post(
   '/pedidos',
@@ -121,5 +172,42 @@ rutasPedidos.post(
     }
 
     res.status(201).json(resultado.pedido);
+  }),
+);
+
+// PATCH /pedidos/:id/estado: avanza el estado de un pedido propio (recibido -> preparado -> entregado)
+rutasPedidos.patch(
+  '/pedidos/:id/estado',
+  requiereRol('cooperativa'),
+  envolverAsync(async (req, res) => {
+    const cooperativaAutenticadaId = req.sesion?.cooperativaId ?? null;
+    if (cooperativaAutenticadaId === null) {
+      res.status(401).json({ error: 'Autenticación requerida' });
+      return;
+    }
+
+    const id = enteroPositivoDeTexto(req.params.id);
+    if (id === null) {
+      res.status(400).json({ error: 'id inválido' });
+      return;
+    }
+
+    const nuevoEstado = extraerEstadoDeCuerpo(req.body);
+    if (nuevoEstado === null) {
+      res.status(400).json({ error: 'Estado de pedido inválido' });
+      return;
+    }
+
+    const resultado = await cambiarEstadoPedido(id, cooperativaAutenticadaId, nuevoEstado);
+    if (!resultado.ok) {
+      if (resultado.motivo === 'pedido_no_encontrado') {
+        res.status(404).json({ error: 'Pedido no encontrado' });
+        return;
+      }
+      res.status(409).json({ error: 'Transición de estado no permitida' });
+      return;
+    }
+
+    res.status(200).json(resultado.pedido);
   }),
 );

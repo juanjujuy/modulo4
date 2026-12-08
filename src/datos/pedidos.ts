@@ -13,6 +13,18 @@ import {
 
 export type EstadoPedido = 'recibido' | 'preparado' | 'entregado';
 
+export const ESTADOS_PEDIDO: readonly EstadoPedido[] = ['recibido', 'preparado', 'entregado'];
+
+const TRANSICIONES_PERMITIDAS: Readonly<Record<EstadoPedido, EstadoPedido | null>> = {
+  recibido: 'preparado',
+  preparado: 'entregado',
+  entregado: null,
+};
+
+export function esEstadoPedido(valor: unknown): valor is EstadoPedido {
+  return valor === 'recibido' || valor === 'preparado' || valor === 'entregado';
+}
+
 export interface ItemPedido {
   productoId: number;
   nombre: string;
@@ -39,6 +51,12 @@ export interface OpcionesPersistenciaPedidos {
 export type ResultadoCrearPedido =
   | { ok: true; pedido: Pedido }
   | { ok: false; motivo: MotivoErrorReservaStock };
+
+export type MotivoErrorCambioEstado = 'pedido_no_encontrado' | 'transicion_invalida';
+
+export type ResultadoCambiarEstadoPedido =
+  | { ok: true; pedido: Pedido }
+  | { ok: false; motivo: MotivoErrorCambioEstado };
 
 const PEDIDOS_INICIALES: readonly Pedido[] = [
   {
@@ -131,6 +149,18 @@ export async function listarPedidos(): Promise<Pedido[]> {
   return almacenPedidos.leer();
 }
 
+export async function pedidosDeCooperativa(
+  cooperativaId: number,
+  estado?: EstadoPedido,
+): Promise<Pedido[]> {
+  const pedidos = await almacenPedidos.leer();
+  return pedidos
+    .filter(
+      (p) => p.cooperativaId === cooperativaId && (estado === undefined || p.estado === estado),
+    )
+    .sort((a, b) => Date.parse(b.creadoEn) - Date.parse(a.creadoEn) || b.id - a.id);
+}
+
 export async function crearPedido(
   cooperativaId: number,
   itemsSolicitados: readonly ItemSolicitudStock[],
@@ -174,4 +204,44 @@ export async function crearPedido(
     await restaurarStock(itemsSolicitados);
     throw error;
   }
+}
+
+export async function cambiarEstadoPedido(
+  id: number,
+  cooperativaId: number,
+  nuevoEstado: EstadoPedido,
+): Promise<ResultadoCambiarEstadoPedido> {
+  return almacenPedidos.actualizar<ResultadoCambiarEstadoPedido>((pedidos) => {
+    const indice = pedidos.findIndex((p) => p.id === id && p.cooperativaId === cooperativaId);
+    if (indice === -1) {
+      return {
+        siguiente: pedidos,
+        resultado: { ok: false, motivo: 'pedido_no_encontrado' },
+        persistir: false,
+      };
+    }
+
+    const actual = pedidos[indice];
+    if (TRANSICIONES_PERMITIDAS[actual.estado] !== nuevoEstado) {
+      return {
+        siguiente: pedidos,
+        resultado: { ok: false, motivo: 'transicion_invalida' },
+        persistir: false,
+      };
+    }
+
+    const actualizado: Pedido = {
+      ...actual,
+      estado: nuevoEstado,
+      actualizadoEn: new Date().toISOString(),
+    };
+    const siguiente = [...pedidos];
+    siguiente[indice] = actualizado;
+
+    return {
+      siguiente,
+      resultado: { ok: true, pedido: actualizado },
+      persistir: true,
+    };
+  });
 }

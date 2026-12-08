@@ -383,6 +383,18 @@ describe('DELETE /productos/:id', () => {
 });
 
 describe('manejo global de errores HTTP', () => {
+  it('responde 204 con cabeceras CORS ante preflight OPTIONS', async () => {
+    const res = await request(app).options('/productos');
+    expect(res.status).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe('*');
+    expect(res.headers['access-control-allow-methods']).toBe(
+      'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    );
+    expect(res.headers['access-control-allow-headers']).toBe(
+      'Content-Type, x-usuario-rol, x-cooperativa-id',
+    );
+  });
+
   it('responde 400 JSON inválido ante body malformado', async () => {
     const res = await request(app)
       .post('/productos')
