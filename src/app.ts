@@ -1,5 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { rutasAuth } from './rutas/auth.js';
+import { rutasPedidos } from './rutas/pedidos.js';
 import { rutasProductos } from './rutas/productos.js';
 
 interface ErrorSintaxisJson extends SyntaxError {
@@ -19,6 +20,7 @@ export const app = express();
 app.use(express.json());
 app.use(rutasAuth);
 app.use(rutasProductos);
+app.use(rutasPedidos);
 
 // Ruta inexistente: respuesta JSON estándar.
 app.use((_req: Request, res: Response) => {

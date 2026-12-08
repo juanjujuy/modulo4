@@ -1,7 +1,9 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import {
+  actualizarProducto,
   borrarProducto,
   crearProducto,
+  type DatosActualizarProducto,
   existeCooperativa,
   productosDeCooperativa,
 } from '../datos/productos.js';
@@ -41,17 +43,14 @@ function numeroPositivoDeTexto(valor: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-interface CuerpoProductoValido {
-  nombre: string;
-  precio: number;
-  stock: number;
-}
-
 type ResultadoValidacionProducto =
-  | { valido: true; datos: CuerpoProductoValido }
+  | { valido: true; datos: DatosActualizarProducto }
   | { valido: false; error: string };
 
-function validarCuerpoCrearProducto(cuerpo: unknown): ResultadoValidacionProducto {
+function validarCuerpoProducto(
+  cuerpo: unknown,
+  stockObligatorio: boolean,
+): ResultadoValidacionProducto {
   if (typeof cuerpo !== 'object' || cuerpo === null || Array.isArray(cuerpo)) {
     return { valido: false, error: 'Cuerpo de solicitud inválido' };
   }
@@ -67,11 +66,23 @@ function validarCuerpoCrearProducto(cuerpo: unknown): ResultadoValidacionProduct
   }
 
   let stock = 0;
-  if (datos.stock !== undefined) {
+  if (datos.stock === undefined) {
+    if (stockObligatorio) {
+      return { valido: false, error: 'stock inválido' };
+    }
+  } else {
     if (typeof datos.stock !== 'number' || !Number.isInteger(datos.stock) || datos.stock < 0) {
       return { valido: false, error: 'stock inválido' };
     }
     stock = datos.stock;
+  }
+
+  let categoria: string | undefined;
+  if (datos.categoria !== undefined) {
+    if (typeof datos.categoria !== 'string' || datos.categoria.trim().length === 0) {
+      return { valido: false, error: 'categoria inválida' };
+    }
+    categoria = datos.categoria.trim();
   }
 
   return {
@@ -80,6 +91,7 @@ function validarCuerpoCrearProducto(cuerpo: unknown): ResultadoValidacionProduct
       nombre: datos.nombre.trim(),
       precio: datos.precio,
       stock,
+      ...(categoria !== undefined ? { categoria } : {}),
     },
   };
 }
@@ -131,7 +143,7 @@ rutasProductos.post(
       return;
     }
 
-    const validacion = validarCuerpoCrearProducto(req.body);
+    const validacion = validarCuerpoProducto(req.body, false);
     if (!validacion.valido) {
       res.status(400).json({ error: validacion.error });
       return;
@@ -140,11 +152,42 @@ rutasProductos.post(
     // cooperativaId siempre proviene de la sesión autenticada, ignorando req.body.cooperativaId.
     const nuevo = await crearProducto({
       cooperativaId: cooperativaAutenticadaId,
-      nombre: validacion.datos.nombre,
-      precio: validacion.datos.precio,
-      stock: validacion.datos.stock,
+      ...validacion.datos,
     });
     res.status(201).json(nuevo);
+  }),
+);
+
+// PUT /productos/:id: edición de un producto propio de la cooperativa autenticada
+rutasProductos.put(
+  '/productos/:id',
+  requiereRol('cooperativa'),
+  envolverAsync(async (req, res) => {
+    const cooperativaAutenticadaId = req.sesion?.cooperativaId ?? null;
+    if (cooperativaAutenticadaId === null) {
+      res.status(401).json({ error: 'Autenticación requerida' });
+      return;
+    }
+
+    const id = enteroPositivoDeTexto(req.params.id);
+    if (id === null) {
+      res.status(400).json({ error: 'id inválido' });
+      return;
+    }
+
+    const validacion = validarCuerpoProducto(req.body, true);
+    if (!validacion.valido) {
+      res.status(400).json({ error: validacion.error });
+      return;
+    }
+
+    const actualizado = await actualizarProducto(id, cooperativaAutenticadaId, validacion.datos);
+    if (actualizado === null) {
+      res.status(404).json({ error: 'Producto no encontrado' });
+      return;
+    }
+
+    res.status(200).json(actualizado);
   }),
 );
 

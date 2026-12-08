@@ -208,6 +208,122 @@ describe('POST /productos', () => {
   });
 });
 
+describe('PUT /productos/:id', () => {
+  it('actualiza un producto propio (200), conserva categoría si se omite y persiste los cambios', async () => {
+    const res = await request(app)
+      .put('/productos/1')
+      .set(encabezadosCooperativa(1))
+      .send({ nombre: 'Poncho de llama premium', precio: 52000, stock: 7 });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      id: 1,
+      cooperativaId: 1,
+      nombre: 'Poncho de llama premium',
+      precio: 52000,
+      stock: 7,
+      categoria: 'Textiles',
+    });
+
+    const conCategoria = await request(app)
+      .put('/productos/1')
+      .set(encabezadosCooperativa(1))
+      .send({
+        nombre: 'Poncho de llama edición limitada',
+        precio: 55000,
+        stock: 0,
+        categoria: 'Indumentaria andina',
+      });
+
+    expect(conCategoria.status).toBe(200);
+    expect(conCategoria.body).toEqual({
+      id: 1,
+      cooperativaId: 1,
+      nombre: 'Poncho de llama edición limitada',
+      precio: 55000,
+      stock: 0,
+      categoria: 'Indumentaria andina',
+    });
+
+    const lista = await request(app).get('/productos?coop=1');
+    const actualizado = (lista.body as Producto[]).find((p) => p.id === 1);
+    expect(actualizado).toEqual(conCategoria.body);
+  });
+
+  it('devuelve 400 ante id inválido o body inválido', async () => {
+    const idInvalido = await request(app)
+      .put('/productos/abc')
+      .set(encabezadosCooperativa(1))
+      .send({ nombre: 'Poncho', precio: 45000, stock: 5 });
+    expect(idInvalido.status).toBe(400);
+
+    const idCero = await request(app)
+      .put('/productos/0')
+      .set(encabezadosCooperativa(1))
+      .send({ nombre: 'Poncho', precio: 45000, stock: 5 });
+    expect(idCero.status).toBe(400);
+
+    const payloadsInvalidos = [
+      { nombre: '   ', precio: 45000, stock: 5 },
+      { nombre: 'Poncho', precio: 0, stock: 5 },
+      { nombre: 'Poncho', precio: -10, stock: 5 },
+      { nombre: 'Poncho', precio: 45000 },
+      { nombre: 'Poncho', precio: 45000, stock: -1 },
+      { nombre: 'Poncho', precio: 45000, stock: 2.5 },
+      { nombre: 'Poncho', precio: 45000, stock: 5, categoria: '   ' },
+      { nombre: 'Poncho', precio: 45000, stock: 5, categoria: 123 },
+    ];
+
+    for (const payload of payloadsInvalidos) {
+      const res = await request(app)
+        .put('/productos/1')
+        .set(encabezadosCooperativa(1))
+        .send(payload);
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it('devuelve 401 sin sesión y 403 para comprador', async () => {
+    const sinSesion = await request(app)
+      .put('/productos/1')
+      .send({ nombre: 'Poncho', precio: 45000, stock: 5 });
+    expect(sinSesion.status).toBe(401);
+    expect(sinSesion.body).toEqual({ error: 'Autenticación requerida' });
+
+    const comprador = await request(app)
+      .put('/productos/1')
+      .set('x-usuario-rol', 'comprador')
+      .send({ nombre: 'Poncho', precio: 45000, stock: 5 });
+    expect(comprador.status).toBe(403);
+    expect(comprador.body).toEqual({ error: 'Permisos insuficientes para este recurso' });
+  });
+
+  it('aislamiento por cooperativa: devuelve 404 cuando cooperativa 2 intenta editar producto de cooperativa 1', async () => {
+    const res = await request(app)
+      .put('/productos/1')
+      .set(encabezadosCooperativa(2))
+      .send({ nombre: 'Intento cruzado', precio: 1000, stock: 99 });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Producto no encontrado' });
+
+    const listaCoop1 = await request(app).get('/productos?coop=1');
+    const original = (listaCoop1.body as Producto[]).find((p) => p.id === 1);
+    expect(original?.nombre).toBe('Poncho de llama');
+    expect(original?.precio).toBe(45000);
+    expect(original?.stock).toBe(10);
+  });
+
+  it('devuelve 404 para producto inexistente', async () => {
+    const res = await request(app)
+      .put('/productos/999')
+      .set(encabezadosCooperativa(1))
+      .send({ nombre: 'No existe', precio: 1000, stock: 1 });
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Producto no encontrado' });
+  });
+});
+
 describe('DELETE /productos/:id', () => {
   it('sin sesión: 401 y no borra', async () => {
     const res = await request(app).delete('/productos/1');
