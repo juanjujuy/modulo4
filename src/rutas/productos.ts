@@ -1,55 +1,164 @@
-import { Router } from 'express';
-import { borrarProducto, crearProducto, existeCooperativa, productosDeCooperativa } from '../datos/productos.js';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import {
+  borrarProducto,
+  crearProducto,
+  type DatosCrearProducto,
+  existeCooperativa,
+  productosDeCooperativa,
+} from '../datos/productos.js';
 import { soloAdmin } from '../middlewares/soloAdmin.js';
 
 export const rutasProductos = Router();
 
-function enteroPositivo(valor: unknown): number | null {
-  const n = Number(valor);
+type ManejadorAsync = (req: Request, res: Response, next: NextFunction) => Promise<void>;
+
+function envolverAsync(manejador: ManejadorAsync) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    void manejador(req, res, next).catch(next);
+  };
+}
+
+function enteroPositivoDeTexto(valor: unknown): number | null {
+  if (typeof valor !== 'string') {
+    return null;
+  }
+  const texto = valor.trim();
+  if (texto === '') {
+    return null;
+  }
+  const n = Number(texto);
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-// GET /productos?coop=3&pagina=1&precioMax=20000
-rutasProductos.get('/productos', (req, res) => {
-  const cooperativaId = enteroPositivo(req.query.coop);
-  if (cooperativaId === null) {
-    res.status(400).json({ error: 'cooperativaId inválido' });
-    return;
+function numeroPositivoDeTexto(valor: unknown): number | null {
+  if (typeof valor !== 'string') {
+    return null;
   }
-  const pagina = req.query.pagina === undefined ? 1 : enteroPositivo(req.query.pagina);
-  if (pagina === null) {
-    res.status(400).json({ error: 'pagina inválida' });
-    return;
+  const texto = valor.trim();
+  if (texto === '') {
+    return null;
   }
-  if (!existeCooperativa(cooperativaId)) {
-    res.status(404).json({ error: 'Cooperativa no encontrada' });
-    return;
-  }
-  const precioMax = Number(req.query.precioMax);
-  const lista = productosDeCooperativa(cooperativaId, pagina).filter((p: any) => !req.query.precioMax || p.precio <= precioMax);
-  res.json(lista);
-});
+  const n = Number(texto);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
 
-// POST /productos: alta de un producto nuevo
-rutasProductos.post('/productos', (req, res) => {
-  try {
-    const nuevo = crearProducto(req.body);
-    res.status(201).json(nuevo);
-  } catch (error: any) {
-    res.status(500).json({ error: error.message, stack: error.stack });
+type ResultadoValidacionProducto =
+  | { valido: true; datos: DatosCrearProducto }
+  | { valido: false; error: string };
+
+function validarCuerpoCrearProducto(cuerpo: unknown): ResultadoValidacionProducto {
+  if (typeof cuerpo !== 'object' || cuerpo === null || Array.isArray(cuerpo)) {
+    return { valido: false, error: 'Cuerpo de solicitud inválido' };
   }
-});
+
+  const datos = cuerpo as Record<string, unknown>;
+
+  if (
+    typeof datos.cooperativaId !== 'number' ||
+    !Number.isInteger(datos.cooperativaId) ||
+    datos.cooperativaId <= 0
+  ) {
+    return { valido: false, error: 'cooperativaId inválido' };
+  }
+
+  if (typeof datos.nombre !== 'string' || datos.nombre.trim().length === 0) {
+    return { valido: false, error: 'nombre inválido' };
+  }
+
+  if (typeof datos.precio !== 'number' || !Number.isFinite(datos.precio) || datos.precio <= 0) {
+    return { valido: false, error: 'precio inválido' };
+  }
+
+  let stock = 0;
+  if (datos.stock !== undefined) {
+    if (typeof datos.stock !== 'number' || !Number.isInteger(datos.stock) || datos.stock < 0) {
+      return { valido: false, error: 'stock inválido' };
+    }
+    stock = datos.stock;
+  }
+
+  return {
+    valido: true,
+    datos: {
+      cooperativaId: datos.cooperativaId,
+      nombre: datos.nombre.trim(),
+      precio: datos.precio,
+      stock,
+    },
+  };
+}
+
+// GET /productos?coop=3&pagina=1&precioMax=20000
+rutasProductos.get(
+  '/productos',
+  envolverAsync(async (req, res) => {
+    const cooperativaId = enteroPositivoDeTexto(req.query.coop);
+    if (cooperativaId === null) {
+      res.status(400).json({ error: 'cooperativaId inválido' });
+      return;
+    }
+
+    const pagina = req.query.pagina === undefined ? 1 : enteroPositivoDeTexto(req.query.pagina);
+    if (pagina === null) {
+      res.status(400).json({ error: 'pagina inválida' });
+      return;
+    }
+
+    let precioMax: number | undefined;
+    if (req.query.precioMax !== undefined) {
+      const valor = numeroPositivoDeTexto(req.query.precioMax);
+      if (valor === null) {
+        res.status(400).json({ error: 'precioMax inválido' });
+        return;
+      }
+      precioMax = valor;
+    }
+
+    if (!existeCooperativa(cooperativaId)) {
+      res.status(404).json({ error: 'Cooperativa no encontrada' });
+      return;
+    }
+
+    const lista = await productosDeCooperativa(cooperativaId, pagina, precioMax);
+    res.json(lista);
+  }),
+);
+
+// POST /productos: alta de un producto nuevo (solo administración)
+rutasProductos.post(
+  '/productos',
+  soloAdmin,
+  envolverAsync(async (req, res) => {
+    const validacion = validarCuerpoCrearProducto(req.body);
+    if (!validacion.valido) {
+      res.status(400).json({ error: validacion.error });
+      return;
+    }
+
+    if (!existeCooperativa(validacion.datos.cooperativaId)) {
+      res.status(404).json({ error: 'Cooperativa no encontrada' });
+      return;
+    }
+
+    const nuevo = await crearProducto(validacion.datos);
+    res.status(201).json(nuevo);
+  }),
+);
 
 // DELETE /productos/:id (solo administración)
-rutasProductos.delete('/productos/:id', soloAdmin, (req, res) => {
-  const id = enteroPositivo(req.params.id);
-  if (id === null) {
-    res.status(400).json({ error: 'id inválido' });
-    return;
-  }
-  if (!borrarProducto(id)) {
-    res.status(404).json({ error: 'Producto no encontrado' });
-    return;
-  }
-  res.status(204).end();
-});
+rutasProductos.delete(
+  '/productos/:id',
+  soloAdmin,
+  envolverAsync(async (req, res) => {
+    const id = enteroPositivoDeTexto(req.params.id);
+    if (id === null) {
+      res.status(400).json({ error: 'id inválido' });
+      return;
+    }
+    if (!(await borrarProducto(id))) {
+      res.status(404).json({ error: 'Producto no encontrado' });
+      return;
+    }
+    res.status(204).end();
+  }),
+);

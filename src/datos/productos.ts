@@ -1,14 +1,33 @@
-// Datos en memoria para la clase: reemplazan a la base PostgreSQL del proyecto.
+import path from 'node:path';
+import {
+  type AlmacenJson,
+  crearAlmacenJson,
+  obtenerDirectorioDatos,
+} from './persistenciaJson.js';
+
 export interface Producto {
   id: number;
   cooperativaId: number;
   nombre: string;
   precio: number;
+  stock: number;
+}
+
+export interface DatosCrearProducto {
+  cooperativaId: number;
+  nombre: string;
+  precio: number;
+  stock: number;
 }
 
 export interface Cooperativa {
   id: number;
   nombre: string;
+}
+
+export interface OpcionesPersistenciaProductos {
+  rutaArchivo?: string;
+  soloMemoria?: boolean;
 }
 
 export const COOPERATIVAS: Cooperativa[] = [
@@ -18,39 +37,84 @@ export const COOPERATIVAS: Cooperativa[] = [
   { id: 4, nombre: 'Cooperativa recién creada' },
 ];
 
-const PRODUCTOS_INICIALES: Producto[] = [
-  { id: 1, cooperativaId: 1, nombre: 'Poncho de llama', precio: 45000 },
-  { id: 2, cooperativaId: 1, nombre: 'Bufanda de alpaca', precio: 18000 },
-  { id: 3, cooperativaId: 2, nombre: 'Queso de cabra', precio: 9500 },
-  { id: 4, cooperativaId: 3, nombre: 'Vasija de cerámica', precio: 22000 },
-  { id: 5, cooperativaId: 3, nombre: 'Máscara de carnaval', precio: 31000 },
+const PRODUCTOS_INICIALES: readonly Producto[] = [
+  { id: 1, cooperativaId: 1, nombre: 'Poncho de llama', precio: 45000, stock: 10 },
+  { id: 2, cooperativaId: 1, nombre: 'Bufanda de alpaca', precio: 18000, stock: 25 },
+  { id: 3, cooperativaId: 2, nombre: 'Queso de cabra', precio: 9500, stock: 40 },
+  { id: 4, cooperativaId: 3, nombre: 'Vasija de cerámica', precio: 22000, stock: 15 },
+  { id: 5, cooperativaId: 3, nombre: 'Máscara de carnaval', precio: 31000, stock: 8 },
 ];
 
-let productos: Producto[] = [...PRODUCTOS_INICIALES];
-
 export const TAMANO_PAGINA = 20;
+
+function esEntornoPruebas(): boolean {
+  return process.env.VITEST === 'true' || process.env.NODE_ENV === 'test';
+}
+
+function clonarProductosIniciales(): Producto[] {
+  return PRODUCTOS_INICIALES.map((producto) => ({ ...producto }));
+}
+
+function crearAlmacenProductos(opciones: OpcionesPersistenciaProductos = {}): AlmacenJson<Producto[]> {
+  return crearAlmacenJson<Producto[]>({
+    rutaArchivo: opciones.rutaArchivo ?? path.join(obtenerDirectorioDatos(), 'productos.json'),
+    valorInicial: clonarProductosIniciales,
+    soloMemoria: opciones.soloMemoria ?? esEntornoPruebas(),
+  });
+}
+
+let almacenProductos: AlmacenJson<Producto[]> = crearAlmacenProductos();
+
+export function configurarAlmacenProductos(opciones: OpcionesPersistenciaProductos): void {
+  almacenProductos = crearAlmacenProductos(opciones);
+}
 
 export function existeCooperativa(id: number): boolean {
   return COOPERATIVAS.some((c) => c.id === id);
 }
 
-export function productosDeCooperativa(cooperativaId: number, pagina: number): Producto[] {
+export async function productosDeCooperativa(
+  cooperativaId: number,
+  pagina: number,
+  precioMax?: number,
+): Promise<Producto[]> {
+  const productos = await almacenProductos.leer();
+  const filtrados = productos.filter(
+    (p) => p.cooperativaId === cooperativaId && (precioMax === undefined || p.precio <= precioMax),
+  );
   const desde = (pagina - 1) * TAMANO_PAGINA;
-  return productos.filter((p) => p.cooperativaId === cooperativaId).slice(desde, desde + TAMANO_PAGINA);
+  return filtrados.slice(desde, desde + TAMANO_PAGINA);
 }
 
-export function crearProducto(datos: any): Producto {
-  const nuevo = { id: productos.length + 1, ...datos };
-  productos.push(nuevo);
-  return nuevo;
+export async function crearProducto(datos: DatosCrearProducto): Promise<Producto> {
+  return almacenProductos.actualizar((productos) => {
+    const siguienteId = Math.max(0, ...productos.map((p) => p.id)) + 1;
+    const nuevo: Producto = {
+      id: siguienteId,
+      cooperativaId: datos.cooperativaId,
+      nombre: datos.nombre,
+      precio: datos.precio,
+      stock: datos.stock,
+    };
+    return {
+      siguiente: [...productos, nuevo],
+      resultado: nuevo,
+    };
+  });
 }
 
-export function borrarProducto(id: number): boolean {
-  const antes = productos.length;
-  productos = productos.filter((p) => p.id !== id);
-  return productos.length < antes;
+export async function borrarProducto(id: number): Promise<boolean> {
+  return almacenProductos.actualizar((productos) => {
+    const restantes = productos.filter((p) => p.id !== id);
+    const borrado = restantes.length < productos.length;
+    return {
+      siguiente: restantes,
+      resultado: borrado,
+      persistir: borrado,
+    };
+  });
 }
 
-export function reiniciarDatos(): void {
-  productos = [...PRODUCTOS_INICIALES];
+export function reiniciarDatos(opciones?: OpcionesPersistenciaProductos): void {
+  almacenProductos = crearAlmacenProductos(opciones ?? { soloMemoria: esEntornoPruebas() });
 }
