@@ -1,4 +1,3 @@
-
 ---
 name: refactor-seguro
 description: Refactorizar código existente de forma controlada preservando el comportamiento funcional, la arquitectura y las pruebas.

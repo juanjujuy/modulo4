@@ -1,4 +1,3 @@
-
 ---
 name: nuevo-endpoint
 description: Crear endpoints nuevos siguiendo las cinco partes del prompt, respetando la arquitectura y convenciones existentes del proyecto.
