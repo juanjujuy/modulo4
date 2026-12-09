@@ -7,6 +7,12 @@ API de Feria Andina, el marketplace de cooperativas de la Quebrada y la Puna. Es
 | `main` | La API con validaciones, control de acceso, tests y el pipeline de CI (`.github/workflows/ci.yml`). |
 | `feat/filtro-precio` | Un cambio generado con IA que **todavía no entró a `main`**: es el PR que vas a revisar en la Parte A. La descripción del PR está en `docs/PR-filtro-precio.md`. |
 
+## Plan de trabajo
+
+- [Plan de dos sprints](docs/plan.md): backlog priorizado (#2 a #14), responsables, acuerdos, definición de terminado y riesgos.
+- [Backlog RF1 a RF5](docs/backlog.md): historias de usuario con criterios de aceptación verificables.
+- [Brief del proyecto](docs/brief.md): los requerimientos RF1 a RF5 y el alcance del MVP.
+
 ## Antes de empezar
 
 Necesitás Node 20.19 o más nuevo y git.
