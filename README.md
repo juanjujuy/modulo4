@@ -102,3 +102,14 @@ El workflow `.github/workflows/ci.yml` corre ambos proyectos en cada push y PR a
 - Roles del producto y permisos del repo: [`docs/roles-permisos.md`](docs/roles-permisos.md).
 - Historial de cambios: [`CHANGELOG.md`](CHANGELOG.md).
 - Plantilla de PR: [`.github/pull_request_template.md`](.github/pull_request_template.md).
+- Uso de IA y onboarding: [`docs/bitacora.md`](docs/bitacora.md), [`docs/impacto.md`](docs/impacto.md) y [`docs/cheatsheet.md`](docs/cheatsheet.md).
+
+## Próximos pasos (fuera del alcance del MVP)
+
+Las siguientes capacidades quedaron explícitamente fuera del MVP y se proponen para iteraciones posteriores:
+
+- **Pagos en línea:** integración con pasarelas de pago y conciliación automática de cobros.
+- **Envíos con seguimiento:** gestión logística, costos de envío y seguimiento de despachos más allá de los estados internos del pedido.
+- **Notificaciones:** avisos automáticos por correo electrónico o mensajería ante nuevos pedidos y cambios de estado.
+- **App nativa:** aplicación móvil nativa para cooperativas y compradores (complementando la experiencia web adaptable).
+- **Autenticación reforzada:** reemplazo de la autenticación provisoria por cabeceras (`x-usuario-rol` y `x-cooperativa-id`) y claves de demo en texto plano por contraseñas hasheadas (`scrypt`) y sesiones firmadas mediante cookies `HttpOnly`.

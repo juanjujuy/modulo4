@@ -1,4 +1,3 @@
-
 ---
 name: debug-error
 description: Diagnosticar y corregir errores de software mediante análisis del contexto, identificación de causas y cambios controlados.
