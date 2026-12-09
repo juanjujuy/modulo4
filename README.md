@@ -1,11 +1,6 @@
-# Feria Andina API · código base de la clase 4
+# Feria Andina · MVP
 
-API de Feria Andina, el marketplace de cooperativas de la Quebrada y la Puna. Es un repo de git con dos ramas:
-
-| Rama | Qué tiene |
-|---|---|
-| `main` | La API con validaciones, control de acceso, tests y el pipeline de CI (`.github/workflows/ci.yml`). |
-| `feat/filtro-precio` | Un cambio generado con IA que **todavía no entró a `main`**: es el PR que vas a revisar en la Parte A. La descripción del PR está en `docs/PR-filtro-precio.md`. |
+Marketplace de cooperativas de la Quebrada y la Puna. Las cooperativas publican sus productos y controlan stock, pedidos y ventas; los compradores arman un pedido con el stock real de cada cooperativa.
 
 ## Plan de trabajo
 
@@ -13,82 +8,97 @@ API de Feria Andina, el marketplace de cooperativas de la Quebrada y la Puna. Es
 - [Backlog RF1 a RF5](docs/backlog.md): historias de usuario con criterios de aceptación verificables.
 - [Brief del proyecto](docs/brief.md): los requerimientos RF1 a RF5 y el alcance del MVP.
 
+## Stack
+
+- **API:** Node + Express + TypeScript estricto, con persistencia en archivos JSON y escritura atómica.
+- **Frontend:** React + TypeScript + Redux Toolkit sobre Vite (`web/`).
+- **Tests:** Vitest + Supertest en la API; Vitest + Testing Library en el frontend.
+- **CI:** GitHub Actions con dos jobs (`api` y `web`) en `main` y `dev`.
+
+## Ramas
+
+| Rama | Qué tiene |
+|---|---|
+| `main` | Versión estable del MVP. |
+| `dev` | Rama de integración: todo PR va acá. |
+
+El flujo completo de ramas, commits y revisión está en [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 ## Antes de empezar
 
-Necesitás Node 20.19 o más nuevo y git.
+Necesitás Node 20.19 o más nuevo, git y dos terminales.
 
 ```bash
-npm install
-npm test            # corre los tests
-npm run lint        # revisa los tipos (TypeScript estricto)
-npm run build       # compila TypeScript
-npm run check       # lint y tests
-npm run audit       # revisa vulnerabilidades de dependencias
+npm ci
+npm run dev         # API en http://localhost:3000
 ```
 
-## Frontend (`web/`)
-
-Interfaz en React + TypeScript + Redux Toolkit (Vite). Tiene su propio `package.json`.
-
-Levantar API y frontend (dos terminales):
+En otra terminal:
 
 ```bash
-# Terminal 1 · API en http://localhost:3000
-npm install
-npm run dev
-
-# Terminal 2 · frontend en http://localhost:5173
 cd web
-npm install
-npm run dev
+npm ci
+npm run dev         # frontend en http://localhost:5173
 ```
 
-Si la API corre en otra URL, copiá `web/.env.example` a `web/.env` y ajustá `VITE_API_URL`.
+Si la API corre en otro puerto, copiá `web/.env.example` a `web/.env` y ajustá `VITE_API_URL`.
 
-Dentro de `web/`: `npm run lint`, `npm test` y `npm run build`.
+## Variables de entorno
 
-Usuarios de prueba (clave `feria2026`): `coop1@feriaandina.ar` y `coop2@feriaandina.ar`
-(cooperativas) y `comprador@feriaandina.ar` (comprador).
+Todas son opcionales: los valores por defecto alcanzan para desarrollo local. `.env.example` documenta las de la API.
+
+| Variable | Default | Para qué |
+|---|---|---|
+| `PORT` | `3000` | Puerto de la API |
+| `CORS_ORIGIN` | `*` | Origen permitido para el frontend |
+| `DATA_DIR` | `./data` | Carpeta de los JSON persistentes |
+| `VITE_API_URL` (en `web/`) | `http://localhost:3000` | URL de la API que usa el frontend |
+
+## Usuarios de prueba
+
+Clave `feria2026` para los tres:
+
+| Email | Rol | Cooperativa |
+|---|---|---|
+| `coop1@feriaandina.ar` | Cooperativa | 1 |
+| `coop2@feriaandina.ar` | Cooperativa | 2 |
+| `comprador@feriaandina.ar` | Comprador | — |
 
 | Rol | Pantallas |
 |---|---|
 | Cooperativa | Mis productos (alta, edición, baja y stock), Pedidos (recibido → preparado → entregado), Ventas (por producto y por mes) |
 | Comprador | Catálogo de una cooperativa y armado del pedido |
 
-La regla mayorista de la demo está en `src/descuentos.ts` y su límite está
-protegido por `tests/descuentos.test.ts`.
+La sesión vive en `sessionStorage`: para probar los dos roles a la vez, usá una ventana de incógnito.
 
-La documentación de la API está en `docs/openapi.yaml`. El contrato del código
-base usa `coop` como parámetro de cooperativa.
+## Datos
 
-Los cambios deben usar Conventional Commits y completar la plantilla de PR con
-qué cambia, por qué, cómo probarlo y riesgos. El historial se resume en
-`CHANGELOG.md`.
+La API arranca con datos semilla en memoria. La primera escritura crea `data/*.json` (ignorada por git). Para volver al estado inicial, pará la API, borrá `data/` y volvé a levantarla.
 
-## Parte A · Code review con IA (sin GitHub)
+La regla mayorista de la demo está en `src/descuentos.ts` y su límite en `tests/descuentos.test.ts`.
 
-1. Pasate a la rama del PR: `git checkout feat/filtro-precio`
-2. Mirá qué cambió respecto de `main`: `git diff main...feat/filtro-precio`
-3. Leé la descripción del PR en `docs/PR-filtro-precio.md`.
-4. Pedile a tu asistente de IA un code review de ese diff, con el contexto del `AGENTS.md`.
-5. Dale un veredicto a cada comentario de la IA: 🟢 correcto, 🟡 discutible o 🔴 incorrecto, con el motivo.
-6. Revisá vos la seguridad: control de acceso, secretos y errores expuestos. Sumá al menos una observación que la IA no hizo.
-7. Anotá todo en la planilla de la clase.
+## API
 
-## Parte B · Probá el pipeline (en tu GitHub)
+El contrato está en [`docs/openapi.yaml`](docs/openapi.yaml). El catálogo se consulta por cooperativa: `GET /productos?coop=1`.
 
-Si ya tenés tu repo del Módulo 5 con el pipeline andando, usá ese. Si no, subí este:
+Los roles y permisos por endpoint están en [`docs/roles-permisos.md`](docs/roles-permisos.md).
 
-1. En GitHub, creá un repo nuevo, **público** y vacío (sin README), por ejemplo `feria-andina-api`.
-2. En esta carpeta, en la rama `main`:
-   ```bash
-   git checkout main
-   git remote add origin https://github.com/TU-USUARIO/feria-andina-api.git
-   git push -u origin main
-   ```
-3. En la pestaña **Actions** vas a ver correr el workflow **CI** (`.github/workflows/ci.yml`, el mismo del manual del M5) en verde.
-4. Protegé `main`: **Settings → Branches → Add branch ruleset** (o «Add rule») → rama `main` → marcá **Require a pull request before merging** y **Require status checks to pass** → elegí el check **test**. En cuentas gratuitas, esto funciona en repos públicos.
-5. Creá una rama, rompé a propósito una regla que tenga test (un código HTTP, el control de acceso…), abrí el PR y mirá el check:
-   - Si **falla**: verificá que GitHub no te deje hacer merge.
-   - Si **pasa**: encontraste un hueco en los tests. Escribí el test que falta.
-6. Corregí y dejá el check en verde.
+## Tests y CI
+
+```bash
+npm run lint        # revisa los tipos (TypeScript estricto)
+npm test            # suite de la API
+npm run build       # compila TypeScript
+npm run check       # lint + tests
+```
+
+Dentro de `web/`: `npm run lint`, `npm test` y `npm run build`.
+
+El workflow `.github/workflows/ci.yml` corre ambos proyectos en cada push y PR a `main` y `dev`, y también se puede disparar a mano desde la pestaña **Actions**.
+
+## Proceso
+
+- Cómo ramificar, commitear y abrir PRs: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- Roles del producto y permisos del repo: [`docs/roles-permisos.md`](docs/roles-permisos.md).
+- Historial de cambios: [`CHANGELOG.md`](CHANGELOG.md).
+- Plantilla de PR: [`.github/pull_request_template.md`](.github/pull_request_template.md).
