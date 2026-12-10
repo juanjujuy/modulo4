@@ -4,6 +4,10 @@ Todos los cambios relevantes de Feria Andina se registran en este archivo.
 
 ## [Unreleased]
 
+Sin cambios.
+
+## [1.0.0] - 2026-12-09
+
 ### Added
 
 - **Backend MVP (`RF1` a `RF5`):**
